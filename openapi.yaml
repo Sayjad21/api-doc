@@ -202,6 +202,13 @@ tags:
       Static reference data — job categories and skill autocomplete suggestions
       used in the job-creation form (Module 1) and job search (Module 5).
 
+  - name: Media
+    description: >
+      File upload endpoint. Clients upload attachments (briefs, wireframes, reference
+      images) before creating a job. The returned URL is then included in the job
+      payload via the `attachments` array. The same endpoint is reusable for
+      portfolio uploads, proposal attachments, and message file sharing.
+
 # ─────────────────────────────────────────────────────────────────────────
 #  PATHS
 # ─────────────────────────────────────────────────────────────────────────
@@ -1959,6 +1966,64 @@ paths:
                 - Docker
                 - MongoDB
 
+  # ════════════════════════════════════════════════════════════════════════
+  #  MEDIA / FILE UPLOADS
+  # ════════════════════════════════════════════════════════════════════════
+
+  /uploads:
+    post:
+      tags: [Media]
+      summary: Upload a file attachment
+      operationId: uploadFile
+      description: |
+        Uploads a single file and returns a secure, permanent URL.
+
+        **Two-Step Upload Pattern:**
+        1. Call `POST /uploads` to upload your file — receive back a `fileUrl`.
+        2. Include that URL in the `attachments` array when calling
+           `POST /jobs` or `PATCH /jobs/{jobId}`.
+
+        The same endpoint is reused for proposal attachments, portfolio images,
+        and message file sharing — keeping all other payloads lightweight JSON.
+
+        **Accepted formats:** PDF, DOC, DOCX, PNG, JPG, GIF, ZIP (max 50 MB)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: The binary file to upload (max 50 MB)
+                context:
+                  type: string
+                  enum: [job, proposal, message, portfolio]
+                  description: Where this file will be used (optional, for server-side organisation)
+                  example: job
+      responses:
+        '201':
+          description: File uploaded successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadResponse'
+              example:
+                fileUrl: "https://storage.freelancehub.io/uploads/client123/brief.pdf"
+                fileName: "project_brief.pdf"
+                fileSize: 204800
+                mimeType: "application/pdf"
+                uploadedAt: "2026-02-27T10:00:00Z"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
 # ─────────────────────────────────────────────────────────────────────────
 #  COMPONENTS
 # ─────────────────────────────────────────────────────────────────────────
@@ -2116,6 +2181,34 @@ components:
 
   # ── Schemas ───────────────────────────────────────────────────────────────
   schemas:
+
+    # ── Media ─────────────────────────────────────────────────────────────
+
+    UploadResponse:
+      type: object
+      properties:
+        fileUrl:
+          type: string
+          format: uri
+          description: Permanent, secure URL of the uploaded file
+          example: "https://storage.freelancehub.io/uploads/client123/brief.pdf"
+        fileName:
+          type: string
+          description: Original filename as provided by the client
+          example: "project_brief.pdf"
+        fileSize:
+          type: integer
+          description: File size in bytes
+          example: 204800
+        mimeType:
+          type: string
+          description: MIME type of the uploaded file
+          example: "application/pdf"
+        uploadedAt:
+          type: string
+          format: date-time
+          readOnly: true
+          example: "2026-02-27T10:00:00Z"
 
     # ── Auth ──────────────────────────────────────────────────────────────
 
@@ -2294,6 +2387,18 @@ components:
                 type: string
               question:
                 type: string
+        attachments:
+          type: array
+          description: |
+            URLs of files uploaded via `POST /uploads` (e.g., project briefs,
+            wireframes, reference images). Use the Two-Step Upload Pattern:
+            upload the file first, then include the returned URL here.
+          items:
+            type: string
+            format: uri
+          example:
+            - "https://storage.freelancehub.io/uploads/client123/brief.pdf"
+            - "https://storage.freelancehub.io/uploads/client123/wireframes.png"
         isSaved:
           type: boolean
           description: Whether the current freelancer has saved this job
@@ -2422,6 +2527,18 @@ components:
               question:
                 type: string
                 example: "Describe your experience with Stripe API integration."
+        attachments:
+          type: array
+          description: |
+            URLs of files previously uploaded via `POST /uploads`.
+            Include a project brief, wireframes, or any reference documents
+            to help freelancers understand the scope of work.
+          items:
+            type: string
+            format: uri
+          example:
+            - "https://storage.freelancehub.io/uploads/client123/brief.pdf"
+            - "https://storage.freelancehub.io/uploads/client123/wireframes.png"
 
     JobUpdateRequest:
       type: object
@@ -2474,6 +2591,17 @@ components:
             - "1-3 months"
             - "3-6 months"
             - "More than 6 months"
+        attachments:
+          type: array
+          description: |
+            Replace the full list of attachment URLs. Send an empty array `[]`
+            to remove all attachments. Omit this field entirely to leave
+            existing attachments unchanged.
+          items:
+            type: string
+            format: uri
+          example:
+            - "https://storage.freelancehub.io/uploads/client123/revised_brief.pdf"
 
     JobStatusRequest:
       type: object
